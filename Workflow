@@ -1,0 +1,60 @@
+name: Build SpotWave Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare project directory (unpack zip if present)
+        shell: bash
+        run: |
+          if [ ! -f "settings.gradle.kts" ]; then
+            ZIP_FILE=$(ls -1 *.zip 2>/dev/null | head -n 1 || true)
+            if [ -n "$ZIP_FILE" ]; then
+              echo "Unpacking $ZIP_FILE..."
+              unzip -oq "$ZIP_FILE" -d unpacked_project
+              if [ -f "unpacked_project/settings.gradle.kts" ]; then
+                echo "PROJECT_DIR=unpacked_project" >> "$GITHUB_ENV"
+              else
+                SUBDIR=$(find unpacked_project -maxdepth 2 -name "settings.gradle.kts" -exec dirname {} \; | head -n 1)
+                echo "PROJECT_DIR=$SUBDIR" >> "$GITHUB_ENV"
+              fi
+            else
+              echo "ERROR: Neither settings.gradle.kts nor a project .zip was found."
+              exit 1
+            fi
+          else
+            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build Debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpotWave-debug-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          retention-days: 30
